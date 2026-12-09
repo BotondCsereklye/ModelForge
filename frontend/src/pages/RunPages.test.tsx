@@ -225,3 +225,46 @@ describe('Run pages', () => {
     expect(screen.getByText('ModelForge Accurate')).toBeInTheDocument()
   })
 })
+
+it('keeps the ranking profile selector visible during an error and allows recovery', async () => {
+  const user = userEvent.setup()
+  vi.mocked(api.getComparison).mockRejectedValueOnce(new Error('Comparison rejected'))
+    .mockResolvedValueOnce({
+      runId: 'run-1', profile: 'Quality', weights: { quality: 70, speed: 15, stability: 15 },
+      rankings: [], caseComparisons: [],
+    })
+
+  renderWithProviders(<ComparePage />)
+
+  expect(await screen.findByText('Comparison rejected')).toBeInTheDocument()
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Profile' }), 'Quality')
+  expect(await screen.findByText('No model rankings yet')).toBeInTheDocument()
+})
+
+it('does not send a comparison request for an invalid custom total', async () => {
+  const user = userEvent.setup()
+  const getComparison = vi.mocked(api.getComparison)
+  getComparison.mockClear().mockResolvedValue({
+    runId: 'run-1', profile: 'Custom', weights: { quality: 40, speed: 30, stability: 30 },
+    rankings: [], caseComparisons: [],
+  })
+  renderWithProviders(<ComparePage />)
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Profile' }), 'Custom')
+  await screen.findByText('No model rankings yet')
+  const before = getComparison.mock.calls.length
+  await user.clear(screen.getByRole('spinbutton', { name: 'Quality %' }))
+  expect(await screen.findByText(/currently 60%/)).toBeInTheDocument()
+  expect(getComparison.mock.calls).toHaveLength(before)
+})
+
+it('shows a useful empty comparison state instead of chart shells', async () => {
+  vi.mocked(api.getComparison).mockResolvedValue({
+    runId: 'run-1', profile: 'Balanced', weights: { quality: 40, speed: 30, stability: 30 },
+    rankings: [], caseComparisons: [],
+  })
+
+  renderWithProviders(<ComparePage />)
+  expect(await screen.findByText('No model rankings yet')).toBeInTheDocument()
+  expect(screen.queryByText('Radar chart')).not.toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Profile' })).toBeEnabled()
+})

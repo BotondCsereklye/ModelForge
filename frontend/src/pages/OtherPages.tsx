@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useParams } from 'react-router-dom'
 import { z } from 'zod'
@@ -43,8 +44,12 @@ const playgroundSchema = z.object({
   maxTokens: z.number().min(16).max(4096),
 })
 
+const REPORT_RESPONSE_BATCH = 12
+
 export function ReportPage() {
   const { id = '' } = useParams()
+  const [responseWindow, setResponseWindow] = useState<{ id: string; limit: number } | null>(null)
+  const responseLimit = responseWindow?.id === id ? responseWindow.limit : REPORT_RESPONSE_BATCH
   const reportQuery = useQuery({
     queryKey: ['report', id],
     queryFn: () => api.getReport(id),
@@ -73,25 +78,19 @@ export function ReportPage() {
         description={`Run completed with ${report.run.models.length} models and ${report.run.results.length} stored responses.`}
         actions={
           <>
-            <a href={api.getReportJsonUrl(id)} target="_blank" rel="noreferrer">
-              <Button tone="ghost">JSON</Button>
-            </a>
-            <a href={api.getReportCsvUrl(id)} target="_blank" rel="noreferrer">
-              <Button tone="ghost">CSV</Button>
-            </a>
-            <a href={api.getReportMarkdownUrl(id)} target="_blank" rel="noreferrer">
-              <Button tone="ghost">Markdown</Button>
-            </a>
-            <a href={api.getReportPrintUrl(id)} target="_blank" rel="noreferrer">
-              <Button>Print</Button>
-            </a>
+            <a className="button button-ghost" href={api.getReportJsonUrl(id)} target="_blank" rel="noreferrer" aria-label="Export JSON (opens in a new tab)">JSON</a>
+            <a className="button button-ghost" href={api.getReportCsvUrl(id)} target="_blank" rel="noreferrer" aria-label="Export CSV (opens in a new tab)">CSV</a>
+            <a className="button button-ghost" href={api.getReportMarkdownUrl(id)} target="_blank" rel="noreferrer" aria-label="Export Markdown (opens in a new tab)">Markdown</a>
+            <a className="button button-primary" href={api.getReportPrintUrl(id)} target="_blank" rel="noreferrer" aria-label="Open printable report in a new tab">Print</a>
           </>
         }
       />
 
       <div className="split-columns">
         <Card title="Ranking" subtitle="Final weighted leaderboard for this run.">
-          <div className="table-wrap">
+          {report.comparison.rankings.length === 0 ? (
+            <EmptyState title="No ranked models" description="The report contains no scores for ranking models." />
+          ) : <div className="table-wrap">
             <table>
               <thead>
                 <tr>
@@ -116,11 +115,13 @@ export function ReportPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
         </Card>
 
         <Card title="Category performance" subtitle="Average score per benchmark category in the exported report.">
-          <div className="chart-frame">
+          {report.categoryScores.length === 0 ? (
+            <EmptyState title="No category scores" description="Category averages are available after benchmark evaluation." />
+          ) : <div className="chart-frame">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={report.categoryScores}>
                 <CartesianGrid stroke="rgba(255,255,255,0.08)" vertical={false} />
@@ -130,13 +131,16 @@ export function ReportPage() {
                 <Bar dataKey="value" fill="#79f2c0" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </div>}
         </Card>
       </div>
 
       <Card title="Responses and evaluation details" subtitle="Use the dedicated report export links for the full dataset.">
+        {report.run.results.length === 0 ? (
+          <EmptyState title="No stored responses" description="This run has no response data available to review." />
+        ) : null}
         <div className="stack">
-          {report.run.results.slice(0, 12).map((result) => (
+          {report.run.results.slice(0, responseLimit).map((result) => (
             <Card
               key={result.resultId}
               title={`${result.caseName} · ${result.modelDisplayName}`}
@@ -168,6 +172,11 @@ export function ReportPage() {
             </Card>
           ))}
         </div>
+        {report.run.results.length > responseLimit ? (
+          <Button tone="ghost" onClick={() => setResponseWindow({ id, limit: responseLimit + REPORT_RESPONSE_BATCH })}>
+            Show more responses ({report.run.results.length - responseLimit} remaining)
+          </Button>
+        ) : null}
       </Card>
     </div>
   )

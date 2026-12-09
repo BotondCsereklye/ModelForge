@@ -22,7 +22,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { z } from 'zod'
 import { useToast } from '../app/toast'
 import { api } from '../lib/api'
-import type { RankingProfile } from '../lib/types'
+import type { RankingProfile, RunComparison } from '../lib/types'
 import {
   Button,
   Card,
@@ -638,7 +638,13 @@ export function ComparePage() {
   const [speedWeight, setSpeedWeight] = useState(30)
   const [stabilityWeight, setStabilityWeight] = useState(30)
 
+  const weights = [qualityWeight, speedWeight, stabilityWeight]
+  const total = weights.reduce((sum, weight) => sum + weight, 0)
+  const validWeights = profile !== 'Custom' || (
+    weights.every((weight) => Number.isInteger(weight) && weight >= 0 && weight <= 100) && total === 100
+  )
   const comparisonQuery = useQuery({
+    enabled: validWeights,
     queryKey: ['comparison', id, profile, qualityWeight, speedWeight, stabilityWeight],
     queryFn: () => {
       const params = new URLSearchParams({ profile })
@@ -651,26 +657,7 @@ export function ComparePage() {
     },
   })
 
-  if (comparisonQuery.isLoading) {
-    return <LoadingState label="Loading comparison…" />
-  }
-
-  if (comparisonQuery.isError || !comparisonQuery.data) {
-    return (
-      <ErrorState
-        message={comparisonQuery.error?.message ?? 'Comparison not found.'}
-        onRetry={() => void comparisonQuery.refetch()}
-      />
-    )
-  }
-
   const comparison = comparisonQuery.data
-  const radarData = comparison.rankings.map((entry) => ({
-    model: entry.displayName,
-    quality: entry.qualityScore,
-    speed: entry.speedScore,
-    stability: entry.stabilityScore,
-  }))
 
   return (
     <div className="panel-grid">
@@ -694,19 +681,46 @@ export function ComparePage() {
           {profile === 'Custom' ? (
             <>
               <InlineField label="Quality %">
-                <input type="number" value={qualityWeight} onChange={(event) => setQualityWeight(Number(event.target.value))} />
+                <input type="number" min={0} max={100} step={1} value={qualityWeight} onChange={(event) => setQualityWeight(Number(event.target.value))} />
               </InlineField>
               <InlineField label="Speed %">
-                <input type="number" value={speedWeight} onChange={(event) => setSpeedWeight(Number(event.target.value))} />
+                <input type="number" min={0} max={100} step={1} value={speedWeight} onChange={(event) => setSpeedWeight(Number(event.target.value))} />
               </InlineField>
               <InlineField label="Stability %">
-                <input type="number" value={stabilityWeight} onChange={(event) => setStabilityWeight(Number(event.target.value))} />
+                <input type="number" min={0} max={100} step={1} value={stabilityWeight} onChange={(event) => setStabilityWeight(Number(event.target.value))} />
               </InlineField>
             </>
           ) : null}
         </div>
       </Card>
 
+      {!validWeights ? (
+        <p role="status">Enter whole percentages from 0 to 100 with a total of 100% (currently {total}%).</p>
+      ) : comparisonQuery.isLoading ? (
+        <LoadingState label="Loading comparison…" />
+      ) : comparisonQuery.isError || !comparison ? (
+        <ErrorState
+          message={comparisonQuery.error?.message ?? 'Comparison not found.'}
+          onRetry={() => void comparisonQuery.refetch()}
+        />
+      ) : <ComparisonResults comparison={comparison} />}
+    </div>
+  )
+}
+
+function ComparisonResults({ comparison }: { comparison: RunComparison }) {
+  if (comparison.rankings.length === 0) {
+    return <EmptyState title="No model rankings yet" description="Rankings appear as benchmark results become available." />
+  }
+  const radarData = comparison.rankings.map((entry) => ({
+    model: entry.displayName,
+    quality: entry.qualityScore,
+    speed: entry.speedScore,
+    stability: entry.stabilityScore,
+  }))
+
+  return (
+    <>
       <div className="split-columns">
         <Card title="Radar chart" subtitle="Quality, speed and stability profiles side by side.">
           <div className="chart-frame">
@@ -768,7 +782,7 @@ export function ComparePage() {
           </table>
         </div>
       </Card>
-    </div>
+    </>
   )
 }
 
